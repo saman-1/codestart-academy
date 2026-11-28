@@ -308,10 +308,17 @@ router.put(
             }
 
             
-            const userId = req.params.id;
+            const userId = Number(req.params.id);
             const name = body.name.trim();
             const email = body.email.trim();
 
+
+            if (!Number.isInteger(userId) || userId <= 0) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه کاربر معتبر نیست!"
+                });
+            }
 
             if (!name || !email) {
                 return res.status(400).json({
@@ -377,8 +384,17 @@ router.delete(
     authMiddleware,
     roleMiddleware("founder"),
     async (req, res) => {
+        let connection;
+        let transactionStarted = false;
         try {
-            const userId = req.params.id;
+            const userId = Number(req.params.id);
+
+            if (!Number.isInteger(userId) || userId <= 0) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه کاربر معتبر نیست!"
+                });
+            }
 
             // do not let founder delete his account
             if (Number(userId) === Number(req.user.id)) {
@@ -388,9 +404,15 @@ router.delete(
                 });
             }
 
+            connection = await db.getConnection();
+
+            await connection.beginTransaction();
+
+            transactionStarted = true;
+
             // do not let delete last founder
-            const [users] = await db.query(
-                "SELECT role FROM users WHERE id = ?",
+            const [users] = await connection.query(
+                "SELECT role FROM users WHERE id = ? FOR UPDATE",
                 [userId]
             );
 
@@ -402,11 +424,11 @@ router.delete(
             }
 
             if (users[0].role === "founder") {
-                const [founders] = await db.query(
-                    "SELECT COUNT(*) AS total FROM users WHERE role = 'founder'"
+                const [founders] = await connection.query(
+                    "SELECT id FROM users WHERE role = 'founder' FOR UPDATE"
                 );
 
-                if (founders[0].total <= 1) {
+                if (founders.length <= 1) {
                     return res.status(403).json({
                         status: "error",
                         message: "حذف آخرین حساب Founder مجاز نیست."
@@ -416,7 +438,7 @@ router.delete(
 
             const sql = "DELETE FROM users WHERE id = ?";
 
-            const [result] = await db.query(sql, [userId]);
+            const [result] = await connection.query(sql, [userId]);
 
             if (result.affectedRows === 0) {
                 return res.status(404).json({
@@ -424,6 +446,9 @@ router.delete(
                     message: "کاربر موردنظر پیدا نشد."
                 });
             }
+
+            await connection.commit();
+            transactionStarted = false;
 
             return res.status(200).json({
                 status: "success",
@@ -437,6 +462,18 @@ router.delete(
                 status: "error",
                 message: "خطایی هنگام حذف کاربر رخ داد."
             });
+        } finally {
+            if (connection) {
+                try {
+                    if (transactionStarted) {
+                        await connection.rollback();
+                    }
+                } catch (rollbackError) {
+                    console.error("Rollback error:", rollbackError.message);
+                } finally {
+                    connection.release();
+                }
+            }
         }
     }
 );

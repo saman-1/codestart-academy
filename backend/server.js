@@ -5,20 +5,13 @@ const healthRoutes = require("./routes/healthRoutes");
 const userRoutes = require("./routes/userRoutes");
 const cors = require("cors");
 const courseRoutes = require("./routes/courseRoutes");
+const enrollmentRoutes = require("./routes/enrollmentRoutes");
 
 if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is not defined in .env");
 }
 
 const app = express();
-
-// db.query("SELECT 1")
-//     .then(() => {
-//         console.log("MySQL connected successfully!");
-//     })
-//     .catch((err) => {
-//         console.error("Database connection failed:", err.message);
-//     });
 
 const startServer = async () => {
     try {
@@ -49,9 +42,12 @@ app.use((req, res, next) => {
 });
 
 app.use("/api", healthRoutes);
+
 app.use("/api/users", userRoutes);
 
 app.use("/api/courses", courseRoutes);
+
+app.use("/api/enrollments", enrollmentRoutes);
 
 const PORT = 3000;
 
@@ -59,14 +55,3 @@ app.get("/", (req, res) => {
     res.send("Welcome to CodeStart Academy - Version 2!");
 });
 
-// app.get("/api/health", (req, res) => {
-//     res.json({
-//         status: "success",
-//         message: "CodeStart Academy Backend is running!",
-//         timestamp: new Date()
-//     });
-// });
-
-// app.listen(PORT, () => {
-//     console.log(`Server is running on http://localhost:${PORT}`);
-// });
