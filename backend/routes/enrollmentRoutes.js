@@ -85,6 +85,7 @@ router.get(
 
             const sql = `
                 SELECT
+                    enrollments.id AS enrollment_id,
                     courses.id,
                     courses.title,
                     courses.description,
@@ -112,6 +113,52 @@ router.get(
             return res.status(500).json({
                 status: "error",
                 message: "خطایی هنگام دریافت دوره‌های ثبت‌نام‌شده رخ داد."
+            });
+        }
+    }
+);
+
+// لغو ثبت‌نام دانشجو از یک دوره
+router.delete(
+    "/:id",
+    authMiddleware,
+    roleMiddleware("student"),
+    async (req, res) => {
+        try {
+            const enrollmentId = Number(req.params.id);
+            const studentId = req.user.id;
+
+            if (!Number.isInteger(enrollmentId) || enrollmentId <= 0) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه ثبت‌نام معتبر نیست."
+                });
+            }
+
+            const [result] = await db.query(
+                `DELETE FROM enrollments
+                 WHERE id = ? AND student_id = ?`,
+                [enrollmentId, studentId]
+            );
+
+            if (result.affectedRows === 0) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "ثبت‌نام موردنظر پیدا نشد."
+                });
+            }
+
+            return res.status(200).json({
+                status: "success",
+                message: "ثبت‌نام شما با موفقیت لغو شد."
+            });
+
+        } catch (error) {
+            console.error("Cancel enrollment error:", error.message);
+
+            return res.status(500).json({
+                status: "error",
+                message: "خطایی هنگام لغو ثبت‌نام رخ داد."
             });
         }
     }
