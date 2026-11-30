@@ -6,6 +6,59 @@ const roleMiddleware = require("../middleware/roleMiddleware");
 
 const router = express.Router();
 
+// دریافت دوره‌های مدرس یا تمام دوره‌ها برای Founder
+router.get(
+    "/my-courses",
+    authMiddleware,
+    roleMiddleware("teacher", "founder"),
+    async (req, res) => {
+        try {
+            const userId = req.user.id;
+            const userRole = req.user.role;
+
+            let sql = `
+                SELECT
+                    courses.id,
+                    courses.title,
+                    courses.description,
+                    courses.price,
+                    courses.thumbnail,
+                    courses.teacher_id,
+                    users.name AS teacher_name,
+                    courses.created_at
+                FROM courses
+                INNER JOIN users
+                    ON courses.teacher_id = users.id
+            `;
+
+            let values = [];
+
+            if (userRole !== "founder") {
+                sql += " WHERE courses.teacher_id = ?";
+                values.push(userId);
+            }
+
+            sql += " ORDER BY courses.created_at DESC";
+
+            const [courses] = await db.query(sql, values);
+
+            return res.status(200).json({
+                status: "success",
+                count: courses.length,
+                courses
+            });
+
+        } catch (error) {
+            console.error("Get my courses error:", error.message);
+
+            return res.status(500).json({
+                status: "error",
+                message: "خطایی هنگام دریافت دوره‌ها رخ داد."
+            });
+        }
+    }
+);
+
 router.get("/", async (req, res) => {
     try {
         const sql = `
@@ -137,6 +190,7 @@ router.post(
     
 );
 
+
 router.get("/:id", async (req, res) => {
     try {
         const courseId = req.params.id;
@@ -178,6 +232,7 @@ router.get("/:id", async (req, res) => {
         });
     }
 });
+
 
 router.put(
     "/:id",
@@ -317,6 +372,7 @@ router.put(
     }
 );
 
+// حذف دوره توسط معلم یا موسس
 router.delete(
     "/:id",
     authMiddleware,
