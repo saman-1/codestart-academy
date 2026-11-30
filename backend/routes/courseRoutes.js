@@ -242,7 +242,15 @@ router.put(
 
         try {
 
-            const courseId = req.params.id;
+            const courseId = Number(req.params.id);
+
+            if (!Number.isSafeInteger(courseId) || courseId <= 0) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه دوره معتبر نیست."
+                });
+            }
+
             const userId = req.user.id;
             const userRole = req.user.role;
 
@@ -347,13 +355,9 @@ router.put(
                 courseId
             ];
 
-            console.log("Course ID:", courseId);
-
-            console.log("Update values:", values);
 
             const [result] = await db.query(updateSql, values);
 
-            console.log("Update result:", result);
 
             return res.status(200).json({
                 status: "success",
@@ -381,7 +385,15 @@ router.delete(
 
         try {
 
-            const courseId = req.params.id;
+            const courseId = Number(req.params.id);
+
+            if (!Number.isSafeInteger(courseId) || courseId <= 0) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه دوره معتبر نیست."
+                });
+            }
+
             const userId = req.user.id;
             const userRole = req.user.role;
 
