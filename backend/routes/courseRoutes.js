@@ -377,4 +377,83 @@ router.delete(
     }
 );
 
+// دریافت فهرست دانشجویان ثبت‌نام‌شده در یک دوره
+router.get(
+    "/:id/students",
+    authMiddleware,
+    roleMiddleware("teacher", "founder"),
+    async (req, res) => {
+
+        try {
+            const courseId = Number(req.params.id);
+            const userId = req.user.id;
+            const userRole = req.user.role;
+
+            if (!Number.isInteger(courseId) || courseId <= 0) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه دوره معتبر نیست."
+                });
+            }
+
+            // بررسی اینکه دوره وجود دارد و کاربر اجازه دسترسی به آن را دارد
+            const [courses] = await db.query(
+                "SELECT id, teacher_id FROM courses WHERE id = ?",
+                [courseId]
+            );
+
+            if (courses.length === 0) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "دوره‌ای با این شناسه پیدا نشد."
+                });
+            }
+
+            // بررسی اینکه کاربر معلم دوره یا موسس است
+            if (
+                userRole !== "founder" &&
+                Number(courses[0].teacher_id) !== Number(userId)
+            ) {
+                return res.status(403).json({
+                    status: "error",
+                    message: "شما اجازه مشاهده دانشجویان این دوره را ندارید."
+                });
+            }
+
+            // دریافت فهرست دانشجویان ثبت‌نام‌شده در دوره
+            const sql = `
+                SELECT
+                    users.id,
+                    users.name,
+                    users.email,
+                    enrollments.enrolled_at
+                FROM enrollments
+                INNER JOIN users
+                    ON enrollments.student_id = users.id
+                WHERE enrollments.course_id = ?
+                ORDER BY enrollments.enrolled_at DESC
+            `;
+
+            const [students] = await db.query(sql, [courseId]);
+
+            return res.status(200).json({
+                status: "success",
+                course_id: courseId,
+                count: students.length,
+                students
+            });
+
+            // ادامه کد را در مرحله بعد اضافه می‌کنیم
+
+        } catch (error) {
+            console.error("Get course students error:", error.message);
+
+            return res.status(500).json({
+                status: "error",
+                message: "خطایی هنگام دریافت فهرست دانشجویان رخ داد."
+            });
+        }
+    }
+);
+
 module.exports = router;
