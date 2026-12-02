@@ -54,8 +54,6 @@ router.post(
                 }
             });
 
-            // ادامه کد را در مرحله بعد اضافه می‌کنیم.
-
         } catch (error) {
             if (error.code === "ER_DUP_ENTRY") {
                 return res.status(409).json({
