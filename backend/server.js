@@ -7,6 +7,7 @@ const cors = require("cors");
 const courseRoutes = require("./routes/courseRoutes");
 const enrollmentRoutes = require("./routes/enrollmentRoutes");
 const chapterRoutes = require("./routes/chapterRoutes");
+const lessonRoutes = require("./routes/lessonRoutes");
 
 if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is not defined in .env");
@@ -30,7 +31,7 @@ const startServer = async () => {
     }
 };
 
-startServer();
+const PORT = 3000;
 
 app.use(cors());
 
@@ -52,9 +53,10 @@ app.use("/api/enrollments", enrollmentRoutes);
 
 app.use("/api/chapters", chapterRoutes);
 
-const PORT = 3000;
+app.use("/api/lessons", lessonRoutes);
 
 app.get("/", (req, res) => {
     res.send("Welcome to CodeStart Academy - Version 2!");
 });
 
+startServer();
