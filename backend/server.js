@@ -6,6 +6,7 @@ const userRoutes = require("./routes/userRoutes");
 const cors = require("cors");
 const courseRoutes = require("./routes/courseRoutes");
 const enrollmentRoutes = require("./routes/enrollmentRoutes");
+const chapterRoutes = require("./routes/chapterRoutes");
 
 if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is not defined in .env");
@@ -48,6 +49,8 @@ app.use("/api/users", userRoutes);
 app.use("/api/courses", courseRoutes);
 
 app.use("/api/enrollments", enrollmentRoutes);
+
+app.use("/api/chapters", chapterRoutes);
 
 const PORT = 3000;
 
