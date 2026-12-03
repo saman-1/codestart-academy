@@ -9,6 +9,7 @@ const roleMiddleware = require("../middleware/roleMiddleware");
 
 const router = express.Router();
 
+// ثبت نام کاربر
 router.post("/register", async (req, res) => {
     
     try {
@@ -93,6 +94,7 @@ router.post("/register", async (req, res) => {
 
 });
 
+// ورود کاربر
 router.post("/login", async (req, res) => {
 
     try {
@@ -179,13 +181,218 @@ router.post("/login", async (req, res) => {
 
 });
 
-router.get("/profile", authMiddleware, (req, res) => {
-    return res.status(200).json({
-        status: "success",
-        message: "شما با موفقیت احراز هویت شدید!",
-        user: req.user
-    });
+// پروفایل کاربر
+router.get("/profile", authMiddleware, async (req, res) => {
+
+    try {
+
+        const sql = `
+            SELECT id, name, email, role, created_at
+            FROM users
+            WHERE id = ?
+        `;
+
+        const [users] = await db.query(sql, [req.user.id]);
+
+        if (users.length === 0) {
+            return res.status(404).json({
+                status: "error",
+                message: "کاربر موردنظر پیدا نشد."
+            });
+        }
+
+        return res.status(200).json({
+            status: "success",
+            message: "اطلاعات پروفایل با موفقیت دریافت شد.",
+            user: users[0]
+        });
+
+    } catch (error) {
+
+        console.error("Get profile error:", error.message);
+
+        return res.status(500).json({
+            status: "error",
+            message: "خطایی هنگام دریافت اطلاعات پروفایل رخ داد."
+        });
+
+    }
+
 });
+
+// ویرایش نام و ایمیل کاربر
+router.patch("/profile", authMiddleware, async (req, res) => {
+
+    try {
+
+        const body = req.body ?? {};
+
+        if (
+            typeof body.name !== "string" ||
+            typeof body.email !== "string"
+        ) {
+            return res.status(400).json({
+                status: "error",
+                message: "نام یا ایمیل معتبر نیست!"
+            });
+        }
+
+        const name = body.name.trim();
+        const email = body.email.trim();
+
+        if (!name || !email) {
+            return res.status(400).json({
+                status: "error",
+                message: "نام و ایمیل الزامی هستند!"
+            });
+        }
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if (!emailRegex.test(email)) {
+            return res.status(400).json({
+                status: "error",
+                message: "لطفاً یک ایمیل معتبر وارد کنید!"
+            });
+        }
+
+        const sql = `
+            UPDATE users
+            SET name = ?, email = ?
+            WHERE id = ?
+        `;
+
+        const [result] = await db.query(sql, [
+            name,
+            email,
+            req.user.id
+        ]);
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({
+                status: "error",
+                message: "کاربر موردنظر پیدا نشد."
+            });
+        }
+
+        return res.status(200).json({
+            status: "success",
+            message: "پروفایل با موفقیت ویرایش شد."
+        });
+
+    } catch (error) {
+
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({
+                status: "error",
+                message: "این ایمیل قبلاً توسط کاربر دیگری ثبت شده است."
+            });
+        }
+
+        console.error("Update profile error:", error.message);
+
+        return res.status(500).json({
+            status: "error",
+            message: "خطایی هنگام ویرایش پروفایل رخ داد."
+        });
+
+    }
+
+});
+
+// تغییر رمز عبور کاربر
+router.patch("/change-password", authMiddleware, async (req, res) => {
+
+    try {
+
+        const body = req.body ?? {};
+
+        if (
+            typeof body.currentPassword !== "string" ||
+            typeof body.newPassword !== "string"
+        ) {
+            return res.status(400).json({
+                status: "error",
+                message: "اطلاعات رمز عبور معتبر نیست!"
+            });
+        }
+
+        const currentPassword = body.currentPassword;
+        const newPassword = body.newPassword;
+
+        if (!currentPassword || !newPassword) {
+            return res.status(400).json({
+                status: "error",
+                message: "رمز عبور فعلی و جدید الزامی هستند!"
+            });
+        }
+
+        if (newPassword.length < 8) {
+            return res.status(400).json({
+                status: "error",
+                message: "رمز عبور جدید باید حداقل ۸ کاراکتر باشد!"
+            });
+        }
+
+        const sql = `
+            SELECT password
+            FROM users
+            WHERE id = ?
+        `;
+
+        const [users] = await db.query(sql, [req.user.id]);
+
+        if (users.length === 0) {
+            return res.status(404).json({
+                status: "error",
+                message: "کاربر موردنظر پیدا نشد."
+            });
+        }
+
+        const isPasswordValid = await bcrypt.compare(
+            currentPassword,
+            users[0].password
+        );
+
+        if (!isPasswordValid) {
+            return res.status(401).json({
+                status: "error",
+                message: "رمز عبور فعلی اشتباه است!"
+            });
+        }
+
+        if (currentPassword === newPassword) {
+            return res.status(400).json({
+                status: "error",
+                message: "رمز عبور جدید نباید با رمز فعلی یکسان باشد."
+            });
+        }
+
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+        await db.query(
+            "UPDATE users SET password = ? WHERE id = ?",
+            [hashedPassword, req.user.id]
+        );
+
+        return res.status(200).json({
+            status: "success",
+            message: "رمز عبور با موفقیت تغییر کرد."
+        });
+
+    } catch (error) {
+
+        console.error("Change password error:", error.message);
+
+        return res.status(500).json({
+            status: "error",
+            message: "خطایی هنگام تغییر رمز عبور رخ داد."
+        });
+
+    }
+
+});
+
 
 router.get(
     "/teacher-panel",
