@@ -309,7 +309,7 @@ router.get(
                     courses.id,
                     courses.title
 
-                ORDER BY enrollments.enrolled_at DESC`,
+                ORDER BY MAX(enrollments.enrolled_at) DESC`,
                 [studentId]
             );
 
@@ -351,5 +351,96 @@ router.get(
         }
     }
 );
+
+
+// دریافت جزئیات پیشرفت درس‌های یک دوره
+router.get(
+    "/course/:courseId/lessons",
+    authMiddleware,
+    roleMiddleware("student"),
+    async (req, res) => {
+        try {
+            const studentId = req.user.id;
+            const courseId = Number(req.params.courseId);
+
+            // اعتبارسنجی شناسه دوره
+            if (!Number.isSafeInteger(courseId) || courseId <= 0) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه دوره معتبر نیست."
+                });
+            }
+
+            // بررسی وجود دوره
+            const [courses] = await db.query(
+                "SELECT id FROM courses WHERE id = ?",
+                [courseId]
+            );
+
+            if (courses.length === 0) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "دوره موردنظر پیدا نشد."
+                });
+            }
+
+            // بررسی ثبت‌نام دانشجو
+            const [enrollments] = await db.query(
+                `SELECT id
+                FROM enrollments
+                WHERE student_id = ? AND course_id = ?`,
+                [studentId, courseId]
+            );
+
+            if (enrollments.length === 0) {
+                return res.status(403).json({
+                    status: "error",
+                    message: "شما در این دوره ثبت‌نام نکرده‌اید."
+                });
+            }
+
+            // دریافت درس‌ها و وضعیت پیشرفت آن‌ها
+            const [lessons] = await db.query(
+                `SELECT
+                    chapters.id AS chapter_id,
+                    chapters.title AS chapter_title,
+                    lessons.id AS lesson_id,
+                    lessons.title AS lesson_title,
+                    COALESCE(lesson_progress.is_completed, 0) AS is_completed,
+                    lesson_progress.last_viewed_at,
+                    lesson_progress.completed_at
+                FROM chapters
+                INNER JOIN lessons
+                    ON lessons.chapter_id = chapters.id
+                LEFT JOIN lesson_progress
+                    ON lesson_progress.lesson_id = lessons.id
+                    AND lesson_progress.student_id = ?
+                WHERE chapters.course_id = ?
+                ORDER BY
+                    chapters.sort_order ASC,
+                    chapters.id ASC,
+                    lessons.sort_order ASC,
+                    lessons.id ASC`,
+                [studentId, courseId]
+            );
+
+            return res.status(200).json({
+                status: "success",
+                course_id: courseId,
+                count: lessons.length,
+                data: lessons
+            });
+
+        } catch (error) {
+            console.error("Course lessons progress error:", error);
+
+            return res.status(500).json({
+                status: "error",
+                message: "خطایی هنگام دریافت جزئیات پیشرفت درس‌ها رخ داد."
+            });
+        }
+    }
+);
+
 
 module.exports = router;
