@@ -265,4 +265,91 @@ router.get(
     }
 );
 
+// دریافت پیشرفت تمام دوره‌های دانشجو
+router.get(
+    "/my-courses",
+    authMiddleware,
+    roleMiddleware("student"),
+    async (req, res) => {
+        try {
+            const studentId = req.user.id;
+
+            const [courses] = await db.query(
+                `SELECT
+                    courses.id AS course_id,
+                    courses.title AS course_title,
+
+                    COUNT(lessons.id) AS total_lessons,
+
+                    COUNT(
+                        CASE
+                            WHEN lesson_progress.is_completed = 1
+                            THEN lessons.id
+                        END
+                    ) AS completed_lessons
+
+                FROM enrollments
+
+                INNER JOIN courses
+                    ON enrollments.course_id = courses.id
+
+                LEFT JOIN chapters
+                    ON chapters.course_id = courses.id
+
+                LEFT JOIN lessons
+                    ON lessons.chapter_id = chapters.id
+
+                LEFT JOIN lesson_progress
+                    ON lesson_progress.lesson_id = lessons.id
+                    AND lesson_progress.student_id = enrollments.student_id
+
+                WHERE enrollments.student_id = ?
+
+                GROUP BY
+                    courses.id,
+                    courses.title
+
+                ORDER BY enrollments.enrolled_at DESC`,
+                [studentId]
+            );
+
+            const data = courses.map((course) => {
+                const totalLessons = Number(course.total_lessons);
+                const completedLessons = Number(course.completed_lessons);
+
+                const remainingLessons = totalLessons - completedLessons;
+
+                const progressPercentage = totalLessons === 0
+                    ? 0
+                    : Number(
+                        ((completedLessons / totalLessons) * 100).toFixed(2)
+                    );
+
+                return {
+                    course_id: course.course_id,
+                    course_title: course.course_title,
+                    total_lessons: totalLessons,
+                    completed_lessons: completedLessons,
+                    remaining_lessons: remainingLessons,
+                    progress_percentage: progressPercentage
+                };
+            });
+
+            return res.status(200).json({
+                status: "success",
+                count: data.length,
+                data
+            });
+
+        } catch (error) {
+            console.error("My courses progress error:", error);
+
+            return res.status(500).json({
+                status: "error",
+                message: "خطایی هنگام دریافت پیشرفت دوره‌ها رخ داد."
+            });
+        }
+    }
+);
+
 module.exports = router;
