@@ -8,6 +8,7 @@ const courseRoutes = require("./routes/courseRoutes");
 const enrollmentRoutes = require("./routes/enrollmentRoutes");
 const chapterRoutes = require("./routes/chapterRoutes");
 const lessonRoutes = require("./routes/lessonRoutes");
+const lessonProgressRoutes = require("./routes/lessonProgressRoutes");
 
 if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is not defined in .env");
@@ -54,6 +55,8 @@ app.use("/api/enrollments", enrollmentRoutes);
 app.use("/api/chapters", chapterRoutes);
 
 app.use("/api/lessons", lessonRoutes);
+
+app.use("/api/lesson-progress", lessonProgressRoutes);
 
 app.get("/", (req, res) => {
     res.send("Welcome to CodeStart Academy - Version 2!");

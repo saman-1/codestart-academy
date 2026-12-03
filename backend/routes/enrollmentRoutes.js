@@ -14,12 +14,9 @@ router.post(
     async (req, res) => {
         try {
             const studentId = req.user.id;
-            const courseId = req.body.course_id;
+            const courseId = Number(req.body.course_id);
 
-            if (
-                !Number.isInteger(Number(courseId)) ||
-                Number(courseId) <= 0
-            ) {
+            if (!Number.isSafeInteger(courseId) || courseId <= 0) {
                 return res.status(400).json({
                     status: "error",
                     message: "شناسه دوره معتبر نیست."
@@ -28,7 +25,7 @@ router.post(
 
             const [courses] = await db.query(
                 "SELECT id FROM courses WHERE id = ?",
-                [Number(courseId)]
+                [courseId]
             );
 
             if (courses.length === 0) {
@@ -41,7 +38,7 @@ router.post(
             const [result] = await db.query(
                 `INSERT INTO enrollments (student_id, course_id)
                 VALUES (?, ?)`,
-                [studentId, Number(courseId)]
+                [studentId, courseId]
             );
 
             return res.status(201).json({

@@ -7,7 +7,7 @@ const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
 
 // دریافت تمام فصل‌های یک دوره
-router.get("/course/:courseId", async (req, res) => {
+router.get("/course/:courseId", authMiddleware, async (req, res) => {
     try {
 
         const courseId = Number(req.params.courseId);
@@ -29,6 +29,22 @@ router.get("/course/:courseId", async (req, res) => {
                 status: "error",
                 message: "دوره موردنظر پیدا نشد."
             });
+        }
+
+        if (req.user.role === "student") {
+            const [enrollments] = await db.query(
+                `SELECT id
+                FROM enrollments
+                WHERE student_id = ? AND course_id = ?`,
+                [req.user.id, courseId]
+            );
+
+            if (enrollments.length === 0) {
+                return res.status(403).json({
+                    status: "error",
+                    message: "شما در این دوره ثبت‌نام نکرده‌اید."
+                });
+            }
         }
 
         const [chapters] = await db.query(
@@ -261,6 +277,7 @@ router.put(
     }
 );
 
+// حذف یک فصل و تمام درس‌های مربوط به آن
 router.delete(
     "/:id",
     authMiddleware,

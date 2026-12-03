@@ -7,7 +7,7 @@ const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
 
 // دریافت تمام درس‌های یک فصل
-router.get("/chapter/:chapterId", async (req, res) => {
+router.get("/chapter/:chapterId", authMiddleware, async (req, res) => {
     try {
         const chapterId = Number(req.params.chapterId);
 
@@ -19,7 +19,7 @@ router.get("/chapter/:chapterId", async (req, res) => {
         }
 
         const [chapters] = await db.query(
-            "SELECT id FROM chapters WHERE id = ?",
+            "SELECT id, course_id FROM chapters WHERE id = ?",
             [chapterId]
         );
 
@@ -28,6 +28,22 @@ router.get("/chapter/:chapterId", async (req, res) => {
                 status: "error",
                 message: "فصل موردنظر پیدا نشد."
             });
+        }
+
+        if (req.user.role === "student") {
+            const [enrollments] = await db.query(
+                `SELECT id
+                FROM enrollments
+                WHERE student_id = ? AND course_id = ?`,
+                [req.user.id, chapters[0].course_id]
+            );
+
+            if (enrollments.length === 0) {
+                return res.status(403).json({
+                    status: "error",
+                    message: "شما در این دوره ثبت‌نام نکرده‌اید."
+                });
+            }
         }
 
         const [lessons] = await db.query(
@@ -44,6 +60,78 @@ router.get("/chapter/:chapterId", async (req, res) => {
             status: "success",
             count: lessons.length,
             lessons
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        return res.status(500).json({
+            status: "error",
+            message: "خطای داخلی سرور"
+        });
+    }
+});
+
+// دریافت اطلاعات یک درس
+router.get("/:id", authMiddleware, async (req, res) => {
+    try {
+        const lessonId = Number(req.params.id);
+
+        if (!Number.isSafeInteger(lessonId) || lessonId <= 0) {
+            return res.status(400).json({
+                status: "error",
+                message: "شناسه درس معتبر نیست."
+            });
+        }
+
+        const [lessons] = await db.query(
+            `SELECT
+                lessons.id,
+                lessons.chapter_id,
+                lessons.title,
+                lessons.description,
+                lessons.video_url,
+                lessons.file_url,
+                lessons.sort_order,
+                lessons.created_at,
+                lessons.updated_at,
+                chapters.course_id
+            FROM lessons
+            JOIN chapters ON lessons.chapter_id = chapters.id
+            WHERE lessons.id = ?`,
+            [lessonId]
+        );
+
+        if (lessons.length === 0) {
+            return res.status(404).json({
+                status: "error",
+                message: "درس موردنظر پیدا نشد."
+            });
+        }
+
+        const lesson = lessons[0];
+
+        if (req.user.role === "student") {
+            const [enrollments] = await db.query(
+                `SELECT id
+                FROM enrollments
+                WHERE student_id = ? AND course_id = ?`,
+                [req.user.id, lesson.course_id]
+            );
+
+            if (enrollments.length === 0) {
+                return res.status(403).json({
+                    status: "error",
+                    message: "شما در دوره مربوط به این درس ثبت‌نام نکرده‌اید."
+                });
+            }
+        }
+
+        delete lesson.course_id;
+
+        return res.status(200).json({
+            status: "success",
+            lesson
         });
 
     } catch (error) {
