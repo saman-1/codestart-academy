@@ -1,13 +1,236 @@
 
 const express = require("express");
-
 const db = require("../config/db");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
 const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
 
 const router = express.Router();
+
+// فراموشی رمز عبور
+router.post("/forgot-password", async (req, res) => {
+    try {
+        const { email } = req.body;
+
+        // Validate email
+        if (!email || typeof email !== "string") {
+            return res.status(400).json({
+                message: "لطفاً ایمیل معتبر وارد کنید."
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if (!emailRegex.test(normalizedEmail)) {
+            return res.status(400).json({
+                message: "فرمت ایمیل معتبر نیست."
+            });
+        }
+
+        // Find user
+        const [users] = await db.execute(
+            "SELECT id, email FROM users WHERE email = ?",
+            [normalizedEmail]
+        );
+
+        // Same response for existing and non-existing emails
+        const successResponse = {
+            message: "اگر حساب کاربری با این ایمیل وجود داشته باشد، لینک بازیابی رمز عبور برای شما ارسال خواهد شد."
+        };
+
+        if (users.length === 0) {
+            return res.status(200).json(successResponse);
+        }
+
+        const user = users[0];
+
+        // Generate secure random token
+        const resetToken = crypto.randomBytes(32).toString("hex");
+
+        // Hash token before storing it
+        const tokenHash = crypto
+            .createHash("sha256")
+            .update(resetToken)
+            .digest("hex");
+
+        // Token expiration: 15 minutes
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+        // Invalidate previous unused reset tokens
+        await db.execute(
+            `UPDATE password_resets
+             SET used_at = CURRENT_TIMESTAMP
+             WHERE user_id = ?
+             AND used_at IS NULL`,
+            [user.id]
+        );
+
+        // Store hashed token
+        await db.execute(
+            `INSERT INTO password_resets
+             (user_id, token_hash, expires_at)
+             VALUES (?, ?, ?)`,
+            [user.id, tokenHash, expiresAt]
+        );
+
+        // Send password reset email
+        const resetUrl = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
+
+        if (process.env.NODE_ENV === "development") {
+            // Development mode: display reset URL in terminal
+            console.log("Password reset URL:", resetUrl);
+        } else {
+            try {
+                const { sendPasswordResetEmail } = require("../services/emailService");
+
+                await sendPasswordResetEmail({
+                    to: user.email,
+                    resetUrl
+                });
+
+            } catch (emailError) {
+
+                // Invalidate the generated reset token
+                await db.execute(
+                    `UPDATE password_resets
+                    SET used_at = CURRENT_TIMESTAMP
+                    WHERE token_hash = ?
+                    AND used_at IS NULL`,
+                    [tokenHash]
+                );
+
+                throw emailError;
+            }
+        }
+
+
+        return res.status(200).json(successResponse);
+
+    } catch (error) {
+        console.error("Forgot password error:", error);
+
+        return res.status(500).json({
+            message: "خطایی در پردازش درخواست بازیابی رمز عبور رخ داد."
+        });
+    }
+});
+
+// بازیابی رمز عبور
+router.post("/reset-password", async (req, res) => {
+    let connection;
+    let transactionStarted = false;
+
+    try {
+        const { token, newPassword } = req.body;
+
+        // Validate inputs
+        if (
+            typeof token !== "string" ||
+            typeof newPassword !== "string" ||
+            !token ||
+            !newPassword
+        ) {
+            return res.status(400).json({
+                message: "توکن و رمز عبور جدید الزامی هستند."
+            });
+        }
+
+        if (!/^[a-f0-9]{64}$/i.test(token)) {
+            return res.status(400).json({
+                message: "لینک بازیابی نامعتبر یا منقضی شده است."
+            });
+        }
+
+        if (newPassword.length < 8) {
+            return res.status(400).json({
+                message: "رمز عبور جدید باید حداقل ۸ کاراکتر باشد."
+            });
+        }
+
+        // Hash the received token
+        const tokenHash = crypto
+            .createHash("sha256")
+            .update(token)
+            .digest("hex");
+
+        // Get a database connection
+        connection = await db.getConnection();
+
+        // Start transaction
+        await connection.beginTransaction();
+        transactionStarted = true;
+
+        // Find a valid and unused reset token
+        const [resetRecords] = await connection.execute(
+            `SELECT id, user_id
+             FROM password_resets
+             WHERE token_hash = ?
+             AND used_at IS NULL
+             AND expires_at > CURRENT_TIMESTAMP
+             LIMIT 1
+             FOR UPDATE`,
+            [tokenHash]
+        );
+
+        if (resetRecords.length === 0) {
+            await connection.rollback();
+            transactionStarted = false;
+
+            return res.status(400).json({
+                message: "لینک بازیابی نامعتبر یا منقضی شده است."
+            });
+        }
+
+        const resetRecord = resetRecords[0];
+
+        // Hash the new password
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+        // Update user password
+        await connection.execute(
+            "UPDATE users SET password = ? WHERE id = ?",
+            [hashedPassword, resetRecord.user_id]
+        );
+
+        // Invalidate all unused reset tokens for this user
+        await connection.execute(
+            `UPDATE password_resets
+             SET used_at = CURRENT_TIMESTAMP
+             WHERE user_id = ?
+             AND used_at IS NULL`,
+            [resetRecord.user_id]
+        );
+
+        // Commit transaction
+        await connection.commit();
+        transactionStarted = false;
+
+        return res.status(200).json({
+            message: "رمز عبور شما با موفقیت تغییر کرد."
+        });
+
+    } catch (error) {
+        if (connection && transactionStarted) {
+            await connection.rollback();
+        }
+
+        console.error("Reset password error:", error);
+
+        return res.status(500).json({
+            message: "خطایی در تغییر رمز عبور رخ داد."
+        });
+
+    } finally {
+        if (connection) {
+            connection.release();
+        }
+    }
+});
+
 
 // ثبت نام کاربر
 router.post("/register", async (req, res) => {
@@ -375,6 +598,15 @@ router.patch("/change-password", authMiddleware, async (req, res) => {
             [hashedPassword, req.user.id]
         );
 
+        // باطل کردن تمام توکن‌های بازیابی رمز عبور استفاده نشده برای این کاربر
+        await db.query(
+            `UPDATE password_resets
+            SET used_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?
+            AND used_at IS NULL`,
+            [req.user.id]
+        );
+
         return res.status(200).json({
             status: "success",
             message: "رمز عبور با موفقیت تغییر کرد."
@@ -393,7 +625,7 @@ router.patch("/change-password", authMiddleware, async (req, res) => {
 
 });
 
-
+// پنل کاربری مدرس
 router.get(
     "/teacher-panel",
     authMiddleware,
@@ -407,6 +639,7 @@ router.get(
     }
 );
 
+// پنل کاربری موسس
 router.get(
     "/founder-panel",
     authMiddleware,
@@ -420,7 +653,7 @@ router.get(
     }
 );
 
-// get users list
+// گرفتن لیست کاربران
 router.get(
     "/",
     authMiddleware,
@@ -453,7 +686,7 @@ router.get(
     }
 );
 
-// get user info
+// دریافت اطلاعات کاربران
 router.get(
     "/:id",
     authMiddleware,
@@ -494,7 +727,7 @@ router.get(
     }
 );
 
-// Edit users
+// ویرایش کاربر
 router.put(
     "/:id",
     authMiddleware,
@@ -585,7 +818,7 @@ router.put(
     }
 );
 
-// delete user
+// حذف کاربر
 router.delete(
     "/:id",
     authMiddleware,
