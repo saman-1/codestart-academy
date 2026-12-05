@@ -6,11 +6,22 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
+const { rateLimit } = require("express-rate-limit");
 
 const router = express.Router();
 
+const forgotPasswordLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 دقیقه
+    limit: 5,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+        message: "تعداد درخواست‌های بازیابی رمز عبور بیش از حد مجاز است. لطفاً ۱۵ دقیقه دیگر تلاش کنید."
+    }
+});
+
 // فراموشی رمز عبور
-router.post("/forgot-password", async (req, res) => {
+router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
     try {
         const { email } = req.body;
 
