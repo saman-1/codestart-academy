@@ -59,8 +59,158 @@ router.get(
     }
 );
 
+
 router.get("/", async (req, res) => {
     try {
+        const {
+            search,
+            minPrice,
+            maxPrice,
+            sortBy = "created_at",
+            order = "DESC",
+            page = "1",
+            limit = "10"
+        } = req.query;
+
+        // اعتبارسنجی شماره صفحه
+        const pageNumber = Number(page);
+        const limitNumber = Number(limit);
+
+        if (
+            !Number.isSafeInteger(pageNumber) ||
+            pageNumber <= 0 ||
+            !Number.isSafeInteger(limitNumber) ||
+            limitNumber <= 0 ||
+            limitNumber > 100
+        ) {
+            return res.status(400).json({
+                status: "error",
+                message: "شماره صفحه یا تعداد نتایج معتبر نیست."
+            });
+        }
+
+        // اعتبارسنجی قیمت‌ها
+        if (
+            minPrice !== undefined &&
+            (
+                typeof minPrice !== "string" || minPrice.trim() === "" ||
+                !Number.isFinite(Number(minPrice)) ||
+                Number(minPrice) < 0
+            )
+        ) {
+            return res.status(400).json({
+                status: "error",
+                message: "حداقل قیمت معتبر نیست."
+            });
+        }
+
+        if (
+            maxPrice !== undefined &&
+            (
+                typeof maxPrice !== "string" || maxPrice.trim() === "" ||
+                !Number.isFinite(Number(maxPrice)) ||
+                Number(maxPrice) < 0
+            )
+        ) {
+            return res.status(400).json({
+                status: "error",
+                message: "حداکثر قیمت معتبر نیست."
+            });
+        }
+
+        if (
+            minPrice !== undefined &&
+            maxPrice !== undefined &&
+            Number(minPrice) > Number(maxPrice)
+        ) {
+            return res.status(400).json({
+                status: "error",
+                message: "حداقل قیمت نمی‌تواند بیشتر از حداکثر قیمت باشد."
+            });
+        }
+
+        // ستون‌های مجاز برای مرتب‌سازی
+        const allowedSortColumns = [
+            "created_at",
+            "price",
+            "title"
+        ];
+
+        if (!allowedSortColumns.includes(sortBy)) {
+            return res.status(400).json({
+                status: "error",
+                message: "فیلد مرتب‌سازی معتبر نیست."
+            });
+        }
+
+        const sortOrder = order.toUpperCase();
+
+        if (!["ASC", "DESC"].includes(sortOrder)) {
+            return res.status(400).json({
+                status: "error",
+                message: "ترتیب مرتب‌سازی معتبر نیست."
+            });
+        }
+
+        // ساخت شرط‌های جستجو و فیلتر
+        let whereConditions = [];
+        let values = [];
+
+        if (search !== undefined) {
+            if (typeof search !== "string") {
+                return res.status(400).json({
+                    status: "error",
+                    message: "عبارت جستجو باید متنی باشد."
+                });
+            }
+
+            const searchTerm = search.trim();
+
+            if (searchTerm) {
+                whereConditions.push(
+                    "(courses.title LIKE ? OR courses.description LIKE ?)"
+                );
+
+                values.push(`%${searchTerm}%`, `%${searchTerm}%`);
+            }
+        }
+
+        if (minPrice !== undefined) {
+            whereConditions.push("courses.price >= ?");
+            values.push(Number(minPrice));
+        }
+
+        if (maxPrice !== undefined) {
+            whereConditions.push("courses.price <= ?");
+            values.push(Number(maxPrice));
+        }
+
+        const whereClause = whereConditions.length
+            ? `WHERE ${whereConditions.join(" AND ")}`
+            : "";
+
+        // دریافت تعداد کل دوره‌های منطبق
+        const countSql = `
+            SELECT COUNT(*) AS total
+            FROM courses
+            ${whereClause}
+        `;
+
+        const [countResult] = await db.query(countSql, values);
+
+        const total = Number(countResult[0].total);
+
+        // محاسبه صفحه‌بندی
+        const offset = (pageNumber - 1) * limitNumber;
+
+        if (!Number.isSafeInteger(offset)) {
+            return res.status(400).json({
+                status: "error",
+                message: "شماره صفحه بیش از حد بزرگ است."
+            });
+        }
+
+        // دریافت دوره‌ها
         const sql = `
             SELECT
                 courses.id,
@@ -74,13 +224,24 @@ router.get("/", async (req, res) => {
             FROM courses
             INNER JOIN users
                 ON courses.teacher_id = users.id
-            ORDER BY courses.created_at DESC
+            ${whereClause}
+            ORDER BY courses.${sortBy} ${sortOrder}, courses.id ASC
+            LIMIT ? OFFSET ?
         `;
 
-        const [courses] = await db.query(sql);
+        const [courses] = await db.query(
+            sql,
+            [...values, limitNumber, offset]
+        );
 
         return res.status(200).json({
             status: "success",
+            pagination: {
+                total,
+                page: pageNumber,
+                limit: limitNumber,
+                total_pages: Math.ceil(total / limitNumber)
+            },
             count: courses.length,
             courses
         });
@@ -94,6 +255,7 @@ router.get("/", async (req, res) => {
         });
     }
 });
+
 
 router.post(
     "/",
