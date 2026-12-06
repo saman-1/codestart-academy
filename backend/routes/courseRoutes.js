@@ -220,10 +220,14 @@ router.get("/", async (req, res) => {
                 courses.thumbnail,
                 courses.teacher_id,
                 users.name AS teacher_name,
-                courses.created_at
+                courses.created_at,
+                categories.name AS category_name,
+                categories.slug AS category_slug
             FROM courses
             INNER JOIN users
                 ON courses.teacher_id = users.id
+            LEFT JOIN categories
+                ON courses.category_id = categories.id
             ${whereClause}
             ORDER BY courses.${sortBy} ${sortOrder}, courses.id ASC
             LIMIT ? OFFSET ?
@@ -268,6 +272,7 @@ router.post(
             const price = req.body.price;
             const thumbnail = req.body.thumbnail;
             const teacherId = req.user.id;
+            const categoryId = req.body.category_id ?? null;
 
             if (typeof title !== "string" || !title.trim()) {
                 return res.status(400).json({
@@ -311,10 +316,36 @@ router.post(
                 });
             }
 
+            // اعتبارسنجی شناسه دسته‌بندی
+            if (
+                categoryId !== null &&
+                (!Number.isSafeInteger(categoryId) || categoryId <= 0)
+            ) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه دسته‌بندی معتبر نیست."
+                });
+            }
+
+            // بررسی وجود دسته‌بندی
+            if (categoryId !== null) {
+                const [categories] = await db.query(
+                    "SELECT id FROM categories WHERE id = ?",
+                    [categoryId]
+                );
+
+                if (categories.length === 0) {
+                    return res.status(404).json({
+                        status: "error",
+                        message: "دسته‌بندی موردنظر پیدا نشد."
+                    });
+                }
+            }
+
             const sql = `
                 INSERT INTO courses
-                (title, description, price, thumbnail, teacher_id)
-                VALUES (?, ?, ?, ?, ?)
+                (title, description, price, thumbnail, teacher_id, category_id)
+                VALUES (?, ?, ?, ?, ?, ?)
             `;
 
             const values = [
@@ -322,7 +353,8 @@ router.post(
                 description?.trim() || null,
                 Number(price),
                 thumbnail?.trim() || null,
-                teacherId
+                teacherId,
+                categoryId
             ];
 
             const [result] = await db.query(sql, values);
@@ -336,7 +368,8 @@ router.post(
                     description: description?.trim() || null,
                     price: Number(price),
                     thumbnail: thumbnail?.trim() || null,
-                    teacher_id: teacherId
+                    teacher_id: teacherId,
+                    category_id: categoryId
                 }
             });
         } catch (error) {
@@ -365,11 +398,16 @@ router.get("/:id", async (req, res) => {
                 courses.price,
                 courses.thumbnail,
                 courses.teacher_id,
+                courses.category_id,
                 users.name AS teacher_name,
-                courses.created_at
+                courses.created_at,
+                categories.name AS category_name,
+                categories.slug AS category_slug
             FROM courses
             INNER JOIN users
                 ON courses.teacher_id = users.id
+            LEFT JOIN categories
+                ON courses.category_id = categories.id
             WHERE courses.id = ?
         `;
 
@@ -381,10 +419,21 @@ router.get("/:id", async (req, res) => {
                 message: "دوره‌ای با این شناسه پیدا نشد."
             });
         }
+
         return res.status(200).json({
             status: "success",
-            course: courses[0]
+            course: {
+                ...courses[0],
+                category: courses[0].category_id === null
+                    ? null
+                    : {
+                        id: courses[0].category_id,
+                        name: courses[0].category_name,
+                        slug: courses[0].category_slug
+                    }
+            }
         });
+
     } catch (error) {
         console.error("Get course by ID error:", error.message);
 
@@ -445,6 +494,7 @@ router.put(
             const description = req.body.description;
             const price = req.body.price;
             const thumbnail = req.body.thumbnail;
+            const categoryId = req.body.category_id ?? null;
 
             if (typeof title !== "string" || !title.trim()) {
                 return res.status(400).json({
@@ -488,6 +538,32 @@ router.put(
                 });
             }
 
+            // اعتبارسنجی شناسه دسته‌بندی
+            if (
+                categoryId !== null &&
+                (!Number.isSafeInteger(categoryId) || categoryId <= 0)
+            ) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "شناسه دسته‌بندی معتبر نیست."
+                });
+            }
+
+            // بررسی وجود دسته‌بندی
+            if (categoryId !== null) {
+                const [categories] = await db.query(
+                    "SELECT id FROM categories WHERE id = ?",
+                    [categoryId]
+                );
+
+                if (categories.length === 0) {
+                    return res.status(404).json({
+                        status: "error",
+                        message: "دسته‌بندی موردنظر پیدا نشد."
+                    });
+                }
+            }
+
             const cleanDescription =
                 description === undefined || description === null
                     ? null
@@ -505,7 +581,8 @@ router.put(
                     title = ?,
                     description = ?,
                     price = ?,
-                    thumbnail = ?
+                    thumbnail = ?,
+                    category_id = ?
                 WHERE id = ?
             `;
 
@@ -514,6 +591,7 @@ router.put(
                 cleanDescription,
                 Number(price),
                 cleanThumbnail,
+                categoryId,
                 courseId
             ];
 
