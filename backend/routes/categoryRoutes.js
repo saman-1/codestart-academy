@@ -9,9 +9,23 @@ const roleMiddleware = require("../middleware/roleMiddleware");
 router.get("/", async (req, res) => {
     try {
         const [categories] = await db.query(
-            `SELECT id, name, slug, description, created_at
-             FROM categories
-             ORDER BY name ASC`
+            `SELECT
+                categories.id,
+                categories.name,
+                categories.slug,
+                categories.description,
+                categories.created_at,
+                COUNT(courses.id) AS courses_count
+            FROM categories
+            LEFT JOIN courses
+                ON categories.id = courses.category_id
+            GROUP BY
+                categories.id,
+                categories.name,
+                categories.slug,
+                categories.description,
+                categories.created_at
+            ORDER BY categories.name ASC`
         );
 
         return res.status(200).json({
@@ -86,9 +100,14 @@ router.get("/:id", async (req, res) => {
         }
 
         const [categories] = await db.query(
-            `SELECT id, name, slug, description, created_at
-             FROM categories
-             WHERE id = ?`,
+            `SELECT
+                id,
+                name,
+                slug,
+                description,
+                created_at
+            FROM categories
+            WHERE id = ?`,
             [categoryId]
         );
 
@@ -98,9 +117,28 @@ router.get("/:id", async (req, res) => {
             });
         }
 
+        const [courses] = await db.query(
+            `SELECT
+                id,
+                title,
+                description,
+                price,
+                thumbnail,
+                teacher_id,
+                created_at
+            FROM courses
+            WHERE category_id = ?
+            ORDER BY created_at DESC`,
+            [categoryId]
+        );
+
         return res.status(200).json({
             message: "اطلاعات دسته‌بندی با موفقیت دریافت شد.",
-            category: categories[0]
+            category: {
+                ...categories[0],
+                courses_count: courses.length,
+                courses
+            }
         });
 
     } catch (error) {
