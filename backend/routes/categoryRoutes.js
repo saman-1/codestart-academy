@@ -5,6 +5,8 @@ const db = require("../config/db");
 const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
 
+const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 // دریافت فهرست دسته‌بندی‌ها
 router.get("/", async (req, res) => {
     try {
@@ -58,13 +60,43 @@ router.post("/", authMiddleware, roleMiddleware("founder"), async (req, res) => 
             });
         }
 
+        if (name.trim().length > 100) {
+            return res.status(400).json({
+                message: "نام دسته‌بندی نباید بیشتر از ۱۰۰ کاراکتر باشد."
+            });
+        }
+
+        if (slug.trim().length > 120) {
+            return res.status(400).json({
+                message: "Slug دسته‌بندی نباید بیشتر از ۱۲۰ کاراکتر باشد."
+            });
+        }
+
+        if (!slugRegex.test(slug.trim())) {
+            return res.status(400).json({
+                message: "فرمت Slug معتبر نیست. فقط حروف انگلیسی کوچک، اعداد و خط تیره مجاز هستند."
+            });
+        }
+
+        if (
+            description !== undefined &&
+            description !== null &&
+            typeof description !== "string"
+        ) {
+            return res.status(400).json({
+                message: "توضیحات دسته‌بندی باید یک متن معتبر باشد."
+            });
+        }
+
         const [result] = await db.query(
             `INSERT INTO categories (name, slug, description)
              VALUES (?, ?, ?)`,
             [
                 name.trim(),
                 slug.trim(),
-                description?.trim() || null
+                typeof description === "string"
+                    ? description.trim() || null
+                    : null
             ]
         );
 
@@ -174,6 +206,34 @@ router.put(
             ) {
                 return res.status(400).json({
                     message: "نام و شناسه دسته‌بندی الزامی هستند."
+                });
+            }
+
+            if (name.trim().length > 100) {
+                return res.status(400).json({
+                    message: "نام دسته‌بندی نباید بیشتر از ۱۰۰ کاراکتر باشد."
+                });
+            }
+
+            if (slug.trim().length > 120) {
+                return res.status(400).json({
+                    message: "Slug دسته‌بندی نباید بیشتر از ۱۲۰ کاراکتر باشد."
+                });
+            }
+
+            if (!slugRegex.test(slug.trim())) {
+                return res.status(400).json({
+                    message: "فرمت Slug معتبر نیست. فقط حروف انگلیسی کوچک، اعداد و خط تیره مجاز هستند."
+                });
+            }
+
+            if (
+                description !== undefined &&
+                description !== null &&
+                typeof description !== "string"
+            ) {
+                return res.status(400).json({
+                    message: "توضیحات دسته‌بندی باید یک متن معتبر باشد."
                 });
             }
 
