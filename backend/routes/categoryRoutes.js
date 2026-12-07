@@ -238,7 +238,7 @@ router.put(
             }
 
             const [categories] = await db.query(
-                "SELECT id FROM categories WHERE id = ?",
+                "SELECT id, description FROM categories WHERE id = ?",
                 [categoryId]
             );
 
@@ -255,9 +255,11 @@ router.put(
                 [
                     name.trim(),
                     slug.trim(),
-                    typeof description === "string"
-                        ? description.trim() || null
-                        : null,
+                    description === undefined
+                        ? categories[0].description
+                        : typeof description === "string"
+                            ? description.trim() || null
+                            : null,
                     categoryId
                 ]
             );
