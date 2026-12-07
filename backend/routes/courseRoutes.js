@@ -25,10 +25,15 @@ router.get(
                     courses.thumbnail,
                     courses.teacher_id,
                     users.name AS teacher_name,
-                    courses.created_at
+                    courses.created_at,
+                    courses.category_id,
+                    categories.name AS category_name,
+                    categories.slug AS category_slug
                 FROM courses
                 INNER JOIN users
                     ON courses.teacher_id = users.id
+                LEFT JOIN categories
+                    ON courses.category_id = categories.id
             `;
 
             let values = [];
@@ -64,6 +69,7 @@ router.get("/", async (req, res) => {
     try {
         const {
             search,
+            category_id,
             minPrice,
             maxPrice,
             sortBy = "created_at",
@@ -129,6 +135,21 @@ router.get("/", async (req, res) => {
             });
         }
 
+        // اعتبارسنجی شناسه دسته‌بندی
+        if (
+            category_id !== undefined &&
+            (
+                typeof category_id !== "string" ||
+                !/^[1-9]\d*$/.test(category_id) ||
+                !Number.isSafeInteger(Number(category_id))
+            )
+        ) {
+            return res.status(400).json({
+                status: "error",
+                message: "شناسه دسته‌بندی معتبر نیست."
+            });
+        }
+
         // ستون‌های مجاز برای مرتب‌سازی
         const allowedSortColumns = [
             "created_at",
@@ -183,6 +204,11 @@ router.get("/", async (req, res) => {
         if (maxPrice !== undefined) {
             whereConditions.push("courses.price <= ?");
             values.push(Number(maxPrice));
+        }
+
+        if (category_id !== undefined) {
+            whereConditions.push("courses.category_id = ?");
+            values.push(Number(category_id));
         }
 
         const whereClause = whereConditions.length
